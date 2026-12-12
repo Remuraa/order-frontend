@@ -1,0 +1,59 @@
+# A página fica na raiz do Gateway compartilhado, só por HTTPS em https://uemurabr.duckdns.org:32443/
+# Ela chama /api/v1/orders no mesmo host, e o Gateway API prioriza o prefixo mais longo:
+# /api/v1/orders continua indo para o order-service (e /grafana/ para o Grafana); o resto cai aqui.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: order-frontend
+spec:
+  parentRefs:
+    - name: apps   # Gateway compartilhado (../infra/k8s/apps)
+      sectionName: https   # só HTTPS; o HTTP redireciona (rota abaixo)
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+          method: GET
+      backendRefs:
+        - name: order-frontend
+          port: 80
+---
+# Página aberta por HTTP (NodePort 32001, pelo IP ou pelo nome) é redirecionada para
+# https://uemurabr.duckdns.org:32443 (o listener https só atende esse nome).
+# Como o prefixo é "/", só pega o que nenhuma rota mais específica atende:
+# /api/v1/orders, /grafana e /order-service continuam com as próprias rotas.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: order-frontend-https-redirect
+spec:
+  parentRefs:
+    - name: apps
+      sectionName: http
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+          method: GET
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            hostname: uemurabr.duckdns.org
+            port: 32443
+            statusCode: 301
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: order-frontend
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: order-frontend
+  loadBalancer:
+    type: LeastRequest
+  retry:
+    numRetries: 2
+    retryOn:
+      triggers: ["connect-failure", "retriable-status-codes"]
+      httpStatusCodes: [503]

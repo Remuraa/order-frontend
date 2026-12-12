@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-frontend
+  labels:
+    app: order-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: order-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: order-frontend
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101    # usuário "nginx" da imagem nginx-unprivileged
+        runAsGroup: 101
+      containers:
+        - name: order-frontend
+          image: order-frontend:0.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5   # tempo para o pod sair da lista de endpoints antes do SIGTERM
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+      terminationGracePeriodSeconds: 15
